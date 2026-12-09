@@ -1,0 +1,32 @@
+{
+  "nominal_expedition": {
+    "expedition_id": "EXP-20261206-DEEP-SKY",
+    "observer_name": "林知微",
+    "max_bortle_class": 4,
+    "aperture_mm": 130,
+    "preferred_terrains": ["alpine", "plateau", "desert", "coastal"],
+    "obs_start_utc": "2026-12-06T13:30:00Z",
+    "obs_end_utc": "2026-12-06T21:00:00Z",
+    "slate_size": 7
+  },
+  "strict_darksky_expedition": {
+    "expedition_id": "EXP-20261206-BORTLE1",
+    "observer_name": "陆星野",
+    "max_bortle_class": 1,
+    "aperture_mm": 300,
+    "preferred_terrains": ["plateau", "desert"],
+    "obs_start_utc": "2026-12-06T21:30:00+08:00",
+    "obs_end_utc": "2026-12-07T04:00:00+08:00",
+    "slate_size": 5
+  },
+  "empty_pool_expedition": {
+    "expedition_id": "EXP-20261206-EMPTY",
+    "observer_name": "周子夜",
+    "max_bortle_class": 1,
+    "aperture_mm": 250,
+    "preferred_terrains": ["coastal"],
+    "obs_start_utc": "2026-12-06T03:00:00Z",
+    "obs_end_utc": "2026-12-06T05:00:00Z",
+    "slate_size": 4
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "policy_id": "darksky-default-v1",
+  "version": 1,
+  "temperature": 1.25,
+  "ood_energy_threshold": -1.45,
+  "welford_eps": 1e-8,
+  "feature_weights": {
+    "sqm_mag": 1.85,
+    "cloud_cover_idx": -2.10,
+    "seeing_arcsec": -1.35,
+    "horizon_clearance_deg": 0.95,
+    "wind_gust_mps": -0.65
+  },
+  "terrain_weights": {
+    "alpine": 0.35,
+    "desert": 0.25,
+    "plateau": 0.25,
+    "coastal": 0.15
+  },
+  "sliding_window": {
+    "window_size": 3,
+    "max_same_terrain": 1,
+    "max_same_bortle": 2
+  },
+  "clear_window_decay": {
+    "half_life_minutes": 90.0,
+    "min_overlap_minutes": 30.0,
+    "decay_blend_alpha": 0.42
+  },
+  "calibration_priors": {
+    "sqm_mag": {"mean": 21.35, "std": 0.55},
+    "cloud_cover_idx": {"mean": 0.18, "std": 0.14},
+    "seeing_arcsec": {"mean": 1.65, "std": 0.62},
+    "horizon_clearance_deg": {"mean": 72.0, "std": 11.5},
+    "wind_gust_mps": {"mean": 4.8, "std": 2.4}
+  }
+}

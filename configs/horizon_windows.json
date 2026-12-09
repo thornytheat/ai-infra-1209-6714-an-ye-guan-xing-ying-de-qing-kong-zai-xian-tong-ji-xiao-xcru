@@ -1,0 +1,25 @@
+{
+  "catalog_revision": "2026-winter-solstice",
+  "bortle_aperture_rules": [
+    {"bortle_class": 1, "min_sqm": 21.99, "recommended_min_aperture_mm": 50, "deep_sky_bonus": 0.55},
+    {"bortle_class": 2, "min_sqm": 21.89, "recommended_min_aperture_mm": 60, "deep_sky_bonus": 0.45},
+    {"bortle_class": 3, "min_sqm": 21.69, "recommended_min_aperture_mm": 80, "deep_sky_bonus": 0.32},
+    {"bortle_class": 4, "min_sqm": 20.49, "recommended_min_aperture_mm": 100, "deep_sky_bonus": 0.18},
+    {"bortle_class": 5, "min_sqm": 19.50, "recommended_min_aperture_mm": 130, "deep_sky_bonus": 0.04},
+    {"bortle_class": 6, "min_sqm": 18.94, "recommended_min_aperture_mm": 150, "deep_sky_bonus": -0.25},
+    {"bortle_class": 7, "min_sqm": 18.38, "recommended_min_aperture_mm": 200, "deep_sky_bonus": -0.65},
+    {"bortle_class": 8, "min_sqm": 17.80, "recommended_min_aperture_mm": 250, "deep_sky_bonus": -1.20},
+    {"bortle_class": 9, "min_sqm": 15.00, "recommended_min_aperture_mm": 300, "deep_sky_bonus": -1.90}
+  ],
+  "default_horizon_window_utc": {
+    "start_utc": "2026-12-06T12:30:00Z",
+    "end_utc": "2026-12-06T22:00:00Z"
+  },
+  "terrain_catalog": ["alpine", "desert", "plateau", "coastal"],
+  "ood_guard_bounds": {
+    "min_valid_sqm": 16.5,
+    "max_valid_sqm": 22.5,
+    "max_valid_cloud_cover": 0.85,
+    "max_valid_seeing_arcsec": 5.5
+  }
+}

@@ -1,0 +1,17 @@
+services:
+  stargaze-camp-rank:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "19214:8000"
+    environment:
+      SCR_HOST: "0.0.0.0"
+      SCR_PORT: "8000"
+      SCR_DB_PATH: "/app/data/stargaze_camp_rank.sqlite3"
+    volumes:
+      - scr_rank_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  scr_rank_data:

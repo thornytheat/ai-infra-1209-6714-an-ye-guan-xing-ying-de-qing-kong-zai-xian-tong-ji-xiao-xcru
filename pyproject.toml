@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stargaze-camp-rank"
+version = "0.1.0"
+description = "Dark-sky stargazing camp fine-ranking, landform diversity mixing, and moonset clear-window reranking engine"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
