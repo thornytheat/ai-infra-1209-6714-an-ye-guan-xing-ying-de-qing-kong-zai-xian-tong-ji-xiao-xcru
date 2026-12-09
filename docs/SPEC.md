@@ -57,4 +57,17 @@ $$d_j = r_j \cdot 2^{-\Delta t_j / H}$$
 - `OOD_REJECTED` (拒识原因码)：自由能超阈或光害传感器越界。
 - `ERR_STALE_POLICY_VERSION` (HTTP 409 / 400)：发布或回滚传入过期版本号。
 - `ERR_CYCLE_DETECTED` (HTTP 400)：阶段依赖图存在环路。
-- `ERR_ARCHIVE_EXPORT_FALLBACK` (降级标志)：导出路径不可写时保留数据库记录并回退响应。
+- `ERR_INVALID_ARCHIVE_EXPORT_FALLBACK` (降级标志)：导出路径不可写时保留数据库记录并回退响应。
+- `ERR_INVALID_BATCH_SIZE` / `ERR_INVALID_BATCH_ORDER` (HTTP 400)：拆批大小非正或处理顺序不在 `input/reverse/shuffled`。
+- `ERR_INVALID_FORECAST_REVISION` / `ERR_INVALID_FORECAST_FILE` (HTTP 400)：预报修订动作/区间非法或修订文件结构错误。
+- `ERR_BATCH_SESSION_NOT_FOUND` / `ERR_BATCH_SLICE_NOT_FOUND` (HTTP 404)：批处理会话或切片不存在。
+- `ERR_STALE_BATCH_POLICY_FENCED` (HTTP 409)：拆批名单绑定的策略版本/配置哈希（或预报修订序号）已非现网，拒绝作为当前推荐服务；应 `reconcile_session` 复用检查点增量重算。
+- `ERR_NO_LIVE_BATCH_SLATE` (HTTP 404)：预约无已完成且与现网策略对齐的拆批名单。
+
+### 3.1 拆批全局共识不变式 (`batch_recommend`)
+
+- 切分仅作用于 `prepare_expedition_bundle` 保持输入顺序的 `eligible_camps` 连续位置；Map 阶段使用冻结统计量逐营计算未归一化 logit/自由能，禁止按切片拟合 Welford 或在切片内做 Softmax。
+- 全局 Softmax、Hamilton 配额与滑动窗打散、三区间（含预报撤回多片段）半开交集重排只在全量并集合并阶段执行一次；任意 `batch_size`、`input/reverse/shuffled` 处理顺序、乱序 `process_slice` 与 `append_candidates` 补位后，fine 分数（`1e-9`）、Decimal 概率、地貌 slot 顺序/配额与最终名单必须与整批管线逐元素一致。
+- 预报修订以严格半开区间差集生成有效晴空片段；缓存键必须包含月落/晴空窗口纪元或片段摘要，预报变更不得命中旧缓存。
+- 每份拆批结果携带 `policy_version/config_hash` 与 `forecast_revision_seq` 的 `PolicyCurrency` 裁决；现网服务路径对陈旧名单返回 `ERR_STALE_BATCH_POLICY_FENCED`。切片 map 检查点按 `(expedition_fingerprint, policy_config_hash, slice_digest)` 内容寻址，回滚对账只重跑合并。
+- 1000 营规模下拆批路径的耗时与峰值内存不得超过原整批实测值（`cli bench` 子进程实测并输出 `ratios`/`budget.within_budget`）。

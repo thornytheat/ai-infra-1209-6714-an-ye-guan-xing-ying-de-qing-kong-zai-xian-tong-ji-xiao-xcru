@@ -17,6 +17,8 @@ ROUTES_CATALOG: list[dict[str, str]] = [
     {"method": "GET", "path": "/healthz", "summary": "Service liveness and active policy hash"},
     {"method": "GET", "path": "/routes", "summary": "List available HTTP endpoints"},
     {"method": "POST", "path": "/api/astro/rank", "summary": "Run dark-sky fine ranking, diversity mix, and moonset rerank"},
+    {"method": "POST", "path": "/api/astro/batch/rank", "summary": "Split-batch consensus ranking equivalent to the whole batch"},
+    {"method": "POST", "path": "/api/astro/forecast/revise", "summary": "Record late clear-sky corrections or withdrawn slots"},
     {"method": "POST", "path": "/api/astro/policy/publish", "summary": "Publish new ranking policy version with optimistic lock"},
     {"method": "POST", "path": "/api/astro/policy/rollback", "summary": "Rollback active ranking policy version with optimistic lock"},
     {"method": "GET", "path": "/api/astro/logs", "summary": "Query archived stargazing ranking slates"},
@@ -111,8 +113,56 @@ def _make_handler(runtime: StargazeRankRuntime) -> type[BaseHTTPRequestHandler]:
                         candidates_payload=candidates,
                         use_batch_welford=bool(body.get("use_batch_welford", False)),
                         export_path=body.get("export_path"),
+                        forecast_revisions=body.get("forecast_revisions"),
                     )
                     self._send_json(HTTPStatus.OK, result)
+                elif path == "/api/astro/batch/rank":
+                    expedition = body.get("expedition")
+                    candidates = body.get("candidates")
+                    if not isinstance(expedition, dict) or not isinstance(candidates, list):
+                        raise DarkSkyDomainError(
+                            code="ERR_INVALID_EXPEDITION",
+                            message="Payload must contain object 'expedition' and array 'candidates'",
+                            http_status=400,
+                        )
+                    result = runtime.execute_batched_ranking_pipeline(
+                        expedition_payload=expedition,
+                        candidates_payload=candidates,
+                        batch_size=int(body.get("batch_size", 64)),
+                        batch_order=str(body.get("batch_order", "input")),
+                        shuffle_seed=int(body.get("shuffle_seed", 20261209)),
+                        forecast_revisions=body.get("forecast_revisions"),
+                        session_id=body.get("session_id"),
+                        use_batch_welford=bool(body.get("use_batch_welford", False)),
+                        export_path=body.get("export_path"),
+                        require_current_policy=bool(body.get("require_current_policy", False)),
+                        durable=bool(body.get("durable_checkpoints", False)),
+                    )
+                    status_code = HTTPStatus.OK
+                    currency = result.get("batch_recommendation", {}).get("currency", {})
+                    if body.get("require_current_policy") and not currency.get("is_current", True):
+                        status_code = HTTPStatus.CONFLICT
+                    self._send_json(status_code, result)
+                elif path == "/api/astro/forecast/revise":
+                    expedition_id = str(body.get("expedition_id", "")).strip()
+                    revisions = body.get("revisions")
+                    if not expedition_id:
+                        raise DarkSkyDomainError(
+                            code="ERR_INVALID_EXPEDITION",
+                            message="forecast revise requires non-empty 'expedition_id'",
+                            http_status=400,
+                        )
+                    if not isinstance(revisions, list) or not revisions:
+                        raise DarkSkyDomainError(
+                            code="ERR_INVALID_FORECAST_REVISION",
+                            message="'revisions' must be a non-empty array",
+                            http_status=400,
+                        )
+                    book_state = runtime.apply_forecast_revisions(expedition_id, revisions)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {"expedition_id": expedition_id, "forecast": book_state},
+                    )
                 elif path == "/api/astro/policy/publish":
                     expected_ver = body.get("expected_version")
                     policy_payload = body.get("policy_payload")

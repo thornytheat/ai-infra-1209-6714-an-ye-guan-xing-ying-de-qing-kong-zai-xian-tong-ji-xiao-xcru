@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import threading
+from typing import Callable, Sequence
 
 from stargaze_camp_rank.astro_ctx_prep import ExpeditionContext
 from stargaze_camp_rank.core import DarkSkyWalStore, canonical_config_hash
 from stargaze_camp_rank.darksky_cfg_hub import DarkSkyPolicySnapshot
 from stargaze_camp_rank.moonset_rerank.clear_window_decay import (
+    compute_multi_fragment_clear_overlap,
     compute_net_clear_overlap,
     compute_time_decay_factor,
     resolve_empty_pool_status,
@@ -17,7 +19,21 @@ from stargaze_camp_rank.moonset_rerank.contracts import (
     RerankedCampEntry,
     WindowBlockedCamp,
 )
+from stargaze_camp_rank.sky_fine_ranker import FineRankedCamp
 from stargaze_camp_rank.terrain_div_mix import TerrainDiversityResult
+
+#: Resolver returns ``(net_start_epoch, net_end_epoch, overlap_seconds)`` for a slot camp.
+OverlapResolver = Callable[[FineRankedCamp], tuple[int, int, int]]
+
+
+def camp_window_signature(camp: FineRankedCamp) -> list[int]:
+    """Full moon/clear window state so forecast corrections bust stale rerank caches."""
+    return [
+        int(camp.moonset_start_epoch),
+        int(camp.moonset_end_epoch),
+        int(camp.clear_start_epoch),
+        int(camp.clear_end_epoch),
+    ]
 
 
 class MoonsetRerankService:
@@ -41,40 +57,85 @@ class MoonsetRerankService:
         with self._lock:
             return len(self._cache)
 
-    def rerank(
+    def _single_window_resolver(self, expedition: ExpeditionContext) -> OverlapResolver:
+        def resolve(camp: FineRankedCamp) -> tuple[int, int, int]:
+            return compute_net_clear_overlap(
+                obs_window=expedition.obs_window,
+                moonset_start_epoch=camp.moonset_start_epoch,
+                moonset_end_epoch=camp.moonset_end_epoch,
+                clear_start_epoch=camp.clear_start_epoch,
+                clear_end_epoch=camp.clear_end_epoch,
+            )
+
+        return resolve
+
+    def _fragment_resolver(
         self,
         expedition: ExpeditionContext,
-        diversity_result: TerrainDiversityResult,
-        policy: DarkSkyPolicySnapshot,
-        ood_rejected_count: int = 0,
-    ) -> MoonsetRerankResult:
-        """Apply half-open clear-window overlap and decay weighting safely."""
-        slot_key = canonical_config_hash(
-            {
-                "camp_ids": [s.camp.camp_id for s in diversity_result.slots],
-                "probs": [round(s.camp.calibrated_prob, 9) for s in diversity_result.slots],
-                "ood_rejected_count": ood_rejected_count,
-            }
-        )
-        cache_key = (policy.config_hash, expedition.raw_fingerprint, slot_key)
+        fragments_by_camp: dict[str, Sequence[tuple[int, int]]],
+    ) -> OverlapResolver:
+        def resolve(camp: FineRankedCamp) -> tuple[int, int, int]:
+            fragments = fragments_by_camp.get(camp.camp_id)
+            if fragments is None:
+                return compute_net_clear_overlap(
+                    obs_window=expedition.obs_window,
+                    moonset_start_epoch=camp.moonset_start_epoch,
+                    moonset_end_epoch=camp.moonset_end_epoch,
+                    clear_start_epoch=camp.clear_start_epoch,
+                    clear_end_epoch=camp.clear_end_epoch,
+                )
+            # An explicit empty list means the whole clear window was withdrawn:
+            # multi-fragment intersection correctly yields zero overlap.
+            return compute_multi_fragment_clear_overlap(
+                obs_window=expedition.obs_window,
+                moonset_start_epoch=camp.moonset_start_epoch,
+                moonset_end_epoch=camp.moonset_end_epoch,
+                clear_fragments=list(fragments),
+            )
 
+        return resolve
+
+    def _lookup_cached(
+        self,
+        cache_key: tuple[str, str, str],
+        policy: DarkSkyPolicySnapshot,
+    ) -> MoonsetRerankResult | None:
         with self._lock:
             if self._active_hash and self._active_hash != policy.config_hash:
                 self._cache.clear()
             self._active_hash = policy.config_hash
             cached = self._cache.get(cache_key)
-            if cached is not None:
-                return MoonsetRerankResult(
-                    config_hash=cached.config_hash,
-                    policy_version=cached.policy_version,
-                    pool_status=cached.pool_status,
-                    final_slate=cached.final_slate,
-                    window_blocked=cached.window_blocked,
-                    mean_final_score=cached.mean_final_score,
-                    mean_overlap_minutes=cached.mean_overlap_minutes,
-                    cache_hit=True,
-                )
+            if cached is None:
+                return None
+            return MoonsetRerankResult(
+                config_hash=cached.config_hash,
+                policy_version=cached.policy_version,
+                pool_status=cached.pool_status,
+                final_slate=cached.final_slate,
+                window_blocked=cached.window_blocked,
+                mean_final_score=cached.mean_final_score,
+                mean_overlap_minutes=cached.mean_overlap_minutes,
+                cache_hit=True,
+            )
 
+    def _store_cached(
+        self,
+        cache_key: tuple[str, str, str],
+        result: MoonsetRerankResult,
+    ) -> MoonsetRerankResult:
+        with self._lock:
+            self._cache[cache_key] = result
+        return result
+
+    def _score_slots(
+        self,
+        expedition: ExpeditionContext,
+        diversity_result: TerrainDiversityResult,
+        policy: DarkSkyPolicySnapshot,
+        ood_rejected_count: int,
+        overlap_for: OverlapResolver,
+    ) -> MoonsetRerankResult:
+        """Apply half-open clear-window overlap and decay weighting safely."""
         decay_cfg = policy.clear_window_decay
         half_life = float(decay_cfg["half_life_minutes"])
         min_overlap = float(decay_cfg["min_overlap_minutes"])
@@ -86,13 +147,7 @@ class MoonsetRerankService:
 
         for slot in diversity_result.slots:
             camp = slot.camp
-            net_start, net_end, overlap_sec = compute_net_clear_overlap(
-                obs_window=expedition.obs_window,
-                moonset_start_epoch=camp.moonset_start_epoch,
-                moonset_end_epoch=camp.moonset_end_epoch,
-                clear_start_epoch=camp.clear_start_epoch,
-                clear_end_epoch=camp.clear_end_epoch,
-            )
+            net_start, net_end, overlap_sec = overlap_for(camp)
             overlap_minutes = overlap_sec / 60.0
             if overlap_minutes < min_overlap or overlap_sec == 0:
                 blocked.append(
@@ -173,7 +228,7 @@ class MoonsetRerankService:
             else 0.0
         )
 
-        result = MoonsetRerankResult(
+        return MoonsetRerankResult(
             config_hash=policy.config_hash,
             policy_version=policy.version,
             pool_status=pool_status,
@@ -183,6 +238,76 @@ class MoonsetRerankService:
             mean_overlap_minutes=mean_overlap,
             cache_hit=False,
         )
-        with self._lock:
-            self._cache[cache_key] = result
-        return result
+
+    def rerank(
+        self,
+        expedition: ExpeditionContext,
+        diversity_result: TerrainDiversityResult,
+        policy: DarkSkyPolicySnapshot,
+        ood_rejected_count: int = 0,
+    ) -> MoonsetRerankResult:
+        """Apply half-open clear-window overlap and decay weighting safely."""
+        slot_key = canonical_config_hash(
+            {
+                "camp_ids": [s.camp.camp_id for s in diversity_result.slots],
+                "probs": [round(s.camp.calibrated_prob, 9) for s in diversity_result.slots],
+                "ood_rejected_count": ood_rejected_count,
+                "windows": [camp_window_signature(s.camp) for s in diversity_result.slots],
+                "overlap_mode": "single_half_open_v2",
+            }
+        )
+        cache_key = (policy.config_hash, expedition.raw_fingerprint, slot_key)
+
+        cached = self._lookup_cached(cache_key, policy)
+        if cached is not None:
+            return cached
+
+        result = self._score_slots(
+            expedition=expedition,
+            diversity_result=diversity_result,
+            policy=policy,
+            ood_rejected_count=ood_rejected_count,
+            overlap_for=self._single_window_resolver(expedition),
+        )
+        return self._store_cached(cache_key, result)
+
+    def rerank_with_clear_fragments(
+        self,
+        expedition: ExpeditionContext,
+        diversity_result: TerrainDiversityResult,
+        policy: DarkSkyPolicySnapshot,
+        fragments_by_camp: dict[str, Sequence[tuple[int, int]]],
+        ood_rejected_count: int = 0,
+    ) -> MoonsetRerankResult:
+        """Rerank using effective clear fragments after forecast withdrawals/corrections."""
+        fragment_signature = {
+            slot.camp.camp_id: sorted(
+                (int(fragment[0]), int(fragment[1]))
+                for fragment in fragments_by_camp.get(slot.camp.camp_id, ())
+            )
+            for slot in diversity_result.slots
+        }
+        slot_key = canonical_config_hash(
+            {
+                "camp_ids": [s.camp.camp_id for s in diversity_result.slots],
+                "probs": [round(s.camp.calibrated_prob, 9) for s in diversity_result.slots],
+                "ood_rejected_count": ood_rejected_count,
+                "windows": [camp_window_signature(s.camp) for s in diversity_result.slots],
+                "clear_fragments": fragment_signature,
+                "overlap_mode": "clear_fragments_v1",
+            }
+        )
+        cache_key = (policy.config_hash, expedition.raw_fingerprint, slot_key)
+
+        cached = self._lookup_cached(cache_key, policy)
+        if cached is not None:
+            return cached
+
+        result = self._score_slots(
+            expedition=expedition,
+            diversity_result=diversity_result,
+            policy=policy,
+            ood_rejected_count=ood_rejected_count,
+            overlap_for=self._fragment_resolver(expedition, fragments_by_camp),
+        )
+        return self._store_cached(cache_key, result)

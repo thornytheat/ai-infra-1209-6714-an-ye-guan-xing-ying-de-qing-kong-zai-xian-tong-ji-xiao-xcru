@@ -15,6 +15,7 @@
 | `moonset_rerank` | 月落无月窗与晴空窗半开交集计算、半衰期衰减重排及空池安全状态处理 | `rerank_by_clear_window` | `src/stargaze_camp_rank/moonset_rerank/clear_window_decay.py` | `tests/test_moonset_rerank.py` |
 | `darksky_cfg_hub` | 基于 SQLite WAL 乐观锁发布/回滚权重与观测窗策略并广播失效指纹 | `CLI publish/rollback` / `POST /api/astro/policy/*` | `src/stargaze_camp_rank/darksky_cfg_hub/policy_registry.py` | `tests/test_darksky_cfg_hub.py` |
 | `astro_rank_log` | 绑定 `config_hash` 的观星排单归档台账、防陈旧校验与原子 JSON 导出 | `CLI logs` / `GET /api/astro/logs` | `src/stargaze_camp_rank/astro_rank_log/slate_archive.py` | `tests/test_astro_rank_log.py` |
+| `batch_recommend` | 拆批全局共识（任意切分/乱序/补位等价整批）、预报撤回片段台账、回滚围栏与内容寻址检查点增量续算、千营预算基准与对抗重放 | `StargazeRankRuntime.execute_batched_ranking_pipeline` / `BatchRecommendService.run` / `CLI batch|bench|fault-replay` / `POST /api/astro/batch/rank` | `src/stargaze_camp_rank/batch_recommend/orchestrator.py` | `tests/test_batch_recommend_consistency.py` |
 
 ## 3. 关键边界条件与防错设计
 | 边界场景 | 潜在风险 | 本项目设计策略 | 代码实现 | 验证测试 |

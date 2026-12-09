@@ -58,8 +58,24 @@ class SkyFineRankerService:
         """Score valid camps with frozen Welford normalization, OOD gate, and shifted Softmax."""
         valid_camps = [c for c in camps if not c.is_padding]
         padding_ignored = len(camps) - len(valid_camps)
+        # The key must cover the full window state too: a late forecast correction
+        # that only changes clear/moonset intervals must not reuse a cached slate
+        # carrying the withdrawn slots (forecast withdrawal propagation).
         batch_key = canonical_config_hash(
-            {"camp_ids": [c.camp_id for c in valid_camps], "vals": [c.feature_vector() for c in valid_camps]}
+            {
+                "camp_ids": [c.camp_id for c in valid_camps],
+                "vals": [c.feature_vector() for c in valid_camps],
+                "windows": [
+                    [
+                        c.moonset_window.start_epoch,
+                        c.moonset_window.end_epoch,
+                        c.clear_window.start_epoch,
+                        c.clear_window.end_epoch,
+                    ]
+                    for c in valid_camps
+                ],
+                "key_schema": "fine_batch_v2_windows",
+            }
         )
         cache_key = (policy.config_hash, expedition.raw_fingerprint, batch_key)
 
